@@ -1,0 +1,47 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "anisub-studio"
+dynamic = ["version"]
+description = "Extract, translate and re-embed anime subtitles with LLM-powered localization."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+keywords = ["anime", "subtitles", "translation", "mkv", "arabic", "ass"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: MacOS",
+    "Operating System :: Microsoft :: Windows",
+    "Topic :: Multimedia :: Video",
+]
+dependencies = [
+    "PySide6-Essentials>=6.7",
+    "pysubs2>=1.7",
+    "httpx>=0.27",
+    "anthropic>=1.0",
+    "platformdirs>=4.2",
+    "keyring>=25.0",
+    "pillow>=10.0",
+    "pyobjc-framework-Vision>=10.0; sys_platform == 'darwin'",
+    "rapidocr>=3.4; sys_platform != 'darwin'",
+    "onnxruntime>=1.18; sys_platform != 'darwin'",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0", "pyinstaller>=6.10", "python-bidi>=0.6"]
+
+[project.gui-scripts]
+anisub-studio = "anisub.main:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "anisub.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]

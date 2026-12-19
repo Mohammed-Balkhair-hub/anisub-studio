@@ -1,0 +1,4 @@
+-r requirements.txt
+pytest>=8.0
+pyinstaller>=6.10
+python-bidi>=0.6   # tests: simulates how subtitle renderers order right-to-left text

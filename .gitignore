@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# Builds
+build/
+dist/
+src/anisub/_build_info.py
+
+# Optional bundled ffmpeg (large binaries, add them locally before building)
+vendor/bin/*
+!vendor/bin/.gitkeep
+
+# Working files
+*.anisub-tmp.mkv
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

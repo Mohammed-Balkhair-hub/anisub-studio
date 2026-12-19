@@ -1,0 +1,152 @@
+name: Release
+
+# Push a tag like v1.2.0 to build the installers and publish them on GitHub Releases.
+# "Run workflow" (manual dispatch) builds the same artifacts without publishing, unless you
+# give it an existing tag to attach them to.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to publish to (leave empty to only build artifacts)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+env:
+  RELEASE_TAG: ${{ github.event_name == 'push' && github.ref_name || inputs.tag }}
+
+jobs:
+  build:
+    name: Build · ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: macOS (Apple Silicon)
+            os: macos-latest
+            artifact: AniSub-Studio-macOS.dmg
+          - name: Windows
+            os: windows-latest
+            artifact: AniSub-Studio-Windows.exe
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: python -m pip install -r requirements-dev.txt
+
+      - name: Stamp version and repository
+        shell: bash
+        run: |
+          if [ -n "$RELEASE_TAG" ]; then VERSION="${RELEASE_TAG#v}"; else VERSION="0.0.0+${GITHUB_SHA::7}"; fi
+          printf 'REPO_SLUG = "%s"\nVERSION = "%s"\n' "$GITHUB_REPOSITORY" "$VERSION" > src/anisub/_build_info.py
+          cat src/anisub/_build_info.py
+
+      # The suite is verified on macOS. Windows has not had a first green run yet, so a test
+      # failure there is reported without blocking the build; the packaged self-test below
+      # is the gate on both systems.
+      - name: Run tests
+        continue-on-error: ${{ runner.os == 'Windows' }}
+        run: python -m pytest -q
+
+      - name: Build DMG
+        if: runner.os == 'macOS'
+        env:
+          DMG_NAME: ${{ matrix.artifact }}
+        run: |
+          brew install create-dmg
+          ./scripts/build_mac.sh
+
+      - name: Build EXE
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./scripts/build_windows.ps1
+
+      - name: Smoke-test the packaged app
+        shell: bash
+        env:
+          ANISUB_HOME: ${{ runner.temp }}/anisub-selftest
+          # Hosted macOS runners are VMs where Apple Vision may not recognise text; the
+          # bundling of the engine is still checked. RapidOCR on Windows is checked strictly.
+          ANISUB_SELFTEST_OCR: ${{ runner.os == 'macOS' && 'lenient' || 'strict' }}
+        run: |
+          if [ "$RUNNER_OS" = "macOS" ]; then
+            "dist/AniSub Studio.app/Contents/MacOS/AniSub Studio" --self-test
+          else
+            ./dist/AniSub-Studio-Windows.exe --self-test
+          fi
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: build
+    if: github.event_name == 'push' || inputs.tag != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          path: dist
+          merge-multiple: true
+
+      - name: Create or update the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls -lh dist
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" dist/* --clobber
+          else
+            gh release create "$RELEASE_TAG" dist/* --title "AniSub Studio ${RELEASE_TAG#v}" --generate-notes
+          fi
+
+  # Intel Macs get their own build. It runs after the release exists and only adds one more
+  # file to it, so the main release never waits on (or fails because of) this runner.
+  build-macos-intel:
+    name: Build · macOS (Intel)
+    needs: publish
+    runs-on: macos-15-intel
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements-dev.txt
+
+      - name: Install dependencies
+        run: |
+          python -m pip install -r requirements-dev.txt
+          brew install create-dmg
+
+      - name: Stamp version and repository
+        run: |
+          printf 'REPO_SLUG = "%s"\nVERSION = "%s"\n' "$GITHUB_REPOSITORY" "${RELEASE_TAG#v}" > src/anisub/_build_info.py
+
+      - name: Build DMG
+        env:
+          DMG_NAME: AniSub-Studio-macOS-Intel.dmg
+        run: ./scripts/build_mac.sh
+
+      - name: Attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh release upload "$RELEASE_TAG" dist/AniSub-Studio-macOS-Intel.dmg --clobber

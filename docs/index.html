@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AniSub Studio — translate anime subtitles and embed them back, losslessly</title>
+<meta name="description" content="Free, open-source desktop app for macOS and Windows. Extracts subtitles from MKV/MP4 anime episodes, translates them with an LLM that understands anime localization, and embeds the new track without re-encoding.">
+<!--
+  Repository in "owner/name" form. Leave empty on GitHub Pages: the page reads it from the
+  address (owner.github.io/name). Set it only when you serve the page from a custom domain.
+-->
+<meta name="anisub-repo" content="">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0' stop-color='%237A5CFF'/%3E%3Cstop offset='1' stop-color='%23FF6FA3'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect x='4' y='4' width='92' height='92' rx='23' fill='url(%23g)'/%3E%3Crect x='21' y='26' width='58' height='44' rx='9' fill='none' stroke='white' stroke-width='5.2'/%3E%3Crect x='32' y='47' width='36' height='5.4' rx='2.7' fill='white' opacity='.6'/%3E%3Crect x='37' y='57' width='26' height='5.4' rx='2.7' fill='white'/%3E%3C/svg%3E">
+<style>
+  :root {
+    --bg: #0b0d13; --bg-2: #10131b; --surface: #161923; --surface-2: #1d2130; --surface-3: #252a3b;
+    --border: #2a2f42; --border-hi: #3a4059; --text: #e9ebf2; --muted: #9aa0b5; --faint: #666c82;
+    --accent: #8b7bff; --accent-2: #ff6fa3; --success: #3dd68c; --warn: #f5b74e;
+    --grad: linear-gradient(100deg, #8b7bff 0%, #c06bff 52%, #ff6fa3 100%);
+    --radius: 16px;
+    --font: -apple-system, BlinkMacSystemFont, "Segoe UI", "Inter", Roboto, "Helvetica Neue", Arial, "Noto Sans", sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Code", Menlo, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 16px/1.6 var(--font); -webkit-font-smoothing: antialiased; }
+  a { color: inherit; }
+  img, svg { display: block; max-width: 100%; }
+  .wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+  h1, h2, h3 { line-height: 1.15; margin: 0; letter-spacing: -0.02em; text-wrap: balance; }
+  p { margin: 0; }
+  .muted { color: var(--muted); }
+  .grad-text { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+
+  /* ---------- nav ---------- */
+  .nav { position: sticky; top: 0; z-index: 20; backdrop-filter: blur(14px); background: rgba(11, 13, 19, .78); border-bottom: 1px solid rgba(42, 47, 66, .7); }
+  .nav .wrap { display: flex; align-items: center; gap: 28px; height: 62px; }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; text-decoration: none; font-size: 17px; }
+  .brand svg { width: 30px; height: 30px; }
+  .nav nav { display: flex; gap: 22px; margin-inline-start: auto; font-size: 14.5px; }
+  .nav nav a { color: var(--muted); text-decoration: none; }
+  .nav nav a:hover { color: var(--text); }
+  .gh { display: inline-flex; align-items: center; gap: 8px; padding: 7px 13px; border: 1px solid var(--border-hi); border-radius: 10px; text-decoration: none; font-size: 14px; font-weight: 600; background: var(--surface); }
+  .gh:hover { background: var(--surface-3); }
+  .gh svg { width: 17px; height: 17px; }
+
+  /* ---------- hero ---------- */
+  .hero { position: relative; overflow: hidden; padding: 76px 0 64px; }
+  .hero::before { content: ""; position: absolute; inset: -30% -10% auto; height: 760px; pointer-events: none;
+    background: radial-gradient(520px 340px at 22% 30%, rgba(139, 123, 255, .30), transparent 70%),
+                radial-gradient(520px 340px at 82% 22%, rgba(255, 111, 163, .20), transparent 70%); }
+  .hero .wrap { position: relative; display: grid; grid-template-columns: 1.02fr 1fr; gap: 56px; align-items: center; }
+  .eyebrow { display: inline-flex; align-items: center; gap: 8px; padding: 5px 12px; border-radius: 999px; font-size: 13px; font-weight: 600;
+    color: #cfc8ff; background: rgba(139, 123, 255, .13); border: 1px solid rgba(139, 123, 255, .35); }
+  .eyebrow i { width: 7px; height: 7px; border-radius: 50%; background: var(--success); }
+  h1 { font-size: clamp(36px, 5.2vw, 58px); margin: 18px 0 18px; font-weight: 800; }
+  .lead { font-size: clamp(17px, 1.7vw, 19.5px); color: var(--muted); max-width: 33em; }
+  .cta { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+  .btn { display: inline-flex; align-items: center; gap: 11px; padding: 13px 22px; border-radius: 13px; text-decoration: none; font-weight: 700; font-size: 16px;
+    border: 1px solid var(--border-hi); background: var(--surface); transition: transform .15s ease, background .15s ease, box-shadow .15s ease; }
+  .btn:hover { transform: translateY(-1px); background: var(--surface-3); }
+  .btn svg { width: 21px; height: 21px; flex: none; }
+  .btn small { display: block; font-weight: 500; font-size: 12.5px; opacity: .82; line-height: 1.2; }
+  .btn span { text-align: start; line-height: 1.25; }
+  .btn.primary { border: none; color: white; background: var(--grad); box-shadow: 0 10px 34px rgba(139, 123, 255, .34); padding: 14px 26px; }
+  .btn.primary:hover { box-shadow: 0 14px 40px rgba(255, 111, 163, .36); background: var(--grad); }
+  .btn[aria-disabled="true"] { opacity: .5; pointer-events: none; }
+  .meta { margin-top: 16px; font-size: 13.5px; color: var(--faint); display: flex; flex-wrap: wrap; gap: 6px 16px; }
+  .meta a { color: var(--muted); }
+  .notice { margin-top: 16px; padding: 10px 14px; border-radius: 10px; font-size: 14px; background: rgba(245, 183, 78, .1); border: 1px solid rgba(245, 183, 78, .35); color: #f8d596; }
+  [hidden] { display: none !important; }
+
+  /* ---------- app mock ---------- */
+  .mock { position: relative; border-radius: 18px; background: var(--bg-2); border: 1px solid var(--border-hi); box-shadow: 0 40px 90px rgba(0, 0, 0, .55), 0 0 0 1px rgba(255, 255, 255, .03) inset; overflow: hidden; font-size: 12.5px; }
+  .mock-bar { display: flex; align-items: center; gap: 9px; padding: 11px 14px; border-bottom: 1px solid var(--border); }
+  .mock-bar svg { width: 22px; height: 22px; }
+  .mock-bar b { font-size: 13px; }
+  .mock-bar .seg { margin-inline-start: auto; display: flex; padding: 2px; border-radius: 8px; background: var(--surface-2); border: 1px solid var(--border); color: var(--muted); font-weight: 600; font-size: 11px; }
+  .mock-bar .seg span { padding: 2px 9px; border-radius: 6px; }
+  .mock-bar .seg span.on { background: var(--surface-3); color: var(--text); }
+  .mock-body { padding: 14px; display: grid; gap: 11px; }
+  .m-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px 13px; }
+  .m-step { display: flex; align-items: center; gap: 9px; font-weight: 600; margin-bottom: 10px; }
+  .m-step i { font-style: normal; display: grid; place-items: center; width: 19px; height: 19px; border-radius: 50%; background: var(--surface-3); font-size: 11px; font-weight: 700; }
+  .m-row { display: grid; grid-template-columns: 1.25fr 1fr auto; gap: 10px; align-items: center; padding: 8px 2px; border-top: 1px solid var(--border); }
+  .m-row .name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-row .track { color: var(--muted); padding: 4px 8px; background: var(--surface-2); border: 1px solid var(--border-hi); border-radius: 7px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .m-row .st { font-weight: 700; font-size: 11.5px; min-width: 96px; }
+  .st.done { color: var(--success); } .st.run { color: var(--accent); } .st.wait { color: var(--muted); }
+  .bar { height: 3px; border-radius: 2px; background: var(--surface-3); margin-top: 5px; overflow: hidden; }
+  .bar b { display: block; height: 100%; width: 45%; background: var(--grad); border-radius: 2px; animation: grow 3.2s ease-in-out infinite alternate; }
+  @keyframes grow { from { width: 22%; } to { width: 88%; } }
+  .m-langs { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .m-select { padding: 5px 10px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border-hi); }
+  .m-foot { display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-top: 1px solid var(--border); background: var(--surface); }
+  .m-pill { margin-inline-start: auto; padding: 4px 11px; border-radius: 999px; font-weight: 700; color: #cfc8ff; background: rgba(139, 123, 255, .14); border: 1px solid rgba(139, 123, 255, .4); }
+  .m-btn { padding: 8px 16px; border-radius: 9px; font-weight: 700; color: white; background: var(--grad); }
+  .caption { position: absolute; inset-inline: 0; bottom: -22px; display: flex; justify-content: center; pointer-events: none; }
+  .sub-demo { margin-top: 26px; display: grid; gap: 8px; justify-items: center; text-align: center; }
+  .sub-line { padding: 7px 16px; border-radius: 9px; background: rgba(0, 0, 0, .62); border: 1px solid rgba(255, 255, 255, .08); font-weight: 600; text-shadow: 0 1px 2px #000; }
+  .sub-line.src { color: var(--muted); font-weight: 500; font-size: 14px; background: transparent; border-color: transparent; }
+  .sub-line.ar { font-size: 19px; }
+
+  /* ---------- sections ---------- */
+  section { padding: 72px 0; }
+  .section-head { max-width: 46em; margin-bottom: 36px; }
+  .kicker { font-size: 13px; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin-bottom: 10px; }
+  h2 { font-size: clamp(27px, 3.4vw, 38px); font-weight: 800; }
+  .section-head p { margin-top: 14px; color: var(--muted); font-size: 17.5px; }
+  .alt { background: var(--bg-2); border-block: 1px solid var(--border); }
+
+  .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; counter-reset: step; }
+  .step { position: relative; padding: 26px 24px 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+  .step::before { counter-increment: step; content: counter(step); display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%; font-weight: 800; margin-bottom: 16px; color: white; background: var(--grad); }
+  .step h3 { font-size: 19px; margin-bottom: 8px; }
+  .step p { color: var(--muted); font-size: 15.5px; }
+
+  .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px; }
+  .card { padding: 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); transition: border-color .2s ease, transform .2s ease; }
+  .card:hover { border-color: var(--border-hi); transform: translateY(-2px); }
+  .card .ico { width: 40px; height: 40px; display: grid; place-items: center; border-radius: 11px; margin-bottom: 16px; background: rgba(139, 123, 255, .14); color: #b9adff; }
+  .card .ico svg { width: 21px; height: 21px; }
+  .card h3 { font-size: 17.5px; margin-bottom: 8px; }
+  .card p { color: var(--muted); font-size: 15px; }
+  .card code, .guide code, .faq code { font-family: var(--mono); font-size: .88em; padding: 1px 6px; border-radius: 5px; background: var(--surface-3); color: #d7d2ff; }
+  .card .ar { font-size: 1.05em; color: var(--text); }
+
+  /* ---------- first-launch guide ---------- */
+  .guide { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+  .guide-box { padding: 26px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+  .guide-box.current { border-color: rgba(139, 123, 255, .65); box-shadow: 0 0 0 4px rgba(139, 123, 255, .09); }
+  .guide-box h3 { display: flex; align-items: center; gap: 10px; font-size: 19px; margin-bottom: 6px; }
+  .guide-box h3 svg { width: 22px; height: 22px; }
+  .badge { margin-inline-start: auto; font-size: 11.5px; font-weight: 700; padding: 3px 9px; border-radius: 999px; color: #cfc8ff; background: rgba(139, 123, 255, .16); border: 1px solid rgba(139, 123, 255, .4); letter-spacing: 0; }
+  .guide ol { margin: 16px 0 0; padding: 0; list-style: none; counter-reset: g; display: grid; gap: 12px; }
+  .guide li { counter-increment: g; display: grid; grid-template-columns: 26px 1fr; gap: 12px; font-size: 15.5px; color: var(--muted); }
+  .guide li::before { content: counter(g); display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--surface-3); color: var(--text); font-size: 13px; font-weight: 700; }
+  .guide li b { color: var(--text); font-weight: 600; }
+  .why { margin-top: 20px; padding: 18px 22px; border-radius: var(--radius); background: rgba(61, 214, 140, .07); border: 1px solid rgba(61, 214, 140, .28); display: grid; grid-template-columns: 24px 1fr; gap: 14px; color: #c9eedb; font-size: 15.5px; }
+  .why svg { width: 22px; height: 22px; color: var(--success); margin-top: 2px; }
+  .why b { color: white; }
+  details { margin-top: 14px; font-size: 14.5px; color: var(--muted); }
+  summary { cursor: pointer; color: var(--text); font-weight: 600; }
+
+  /* ---------- code ---------- */
+  .tabs { display: inline-flex; padding: 3px; border-radius: 11px; background: var(--surface); border: 1px solid var(--border); margin-bottom: 14px; }
+  .tabs button { all: unset; cursor: pointer; padding: 7px 16px; border-radius: 8px; font-weight: 600; font-size: 14.5px; color: var(--muted); }
+  .tabs button[aria-selected="true"] { background: var(--surface-3); color: var(--text); }
+  .tabs button:focus-visible { outline: 2px solid var(--accent); }
+  .code { position: relative; border-radius: var(--radius); background: #0a0c11; border: 1px solid var(--border); }
+  .code pre { margin: 0; padding: 22px 24px; overflow-x: auto; font: 14px/1.75 var(--mono); color: #d5d9e8; }
+  .code .c { color: var(--faint); }
+  .copy { all: unset; position: absolute; top: 12px; inset-inline-end: 12px; cursor: pointer; padding: 6px 12px; border-radius: 8px; font-size: 13px; font-weight: 600; color: var(--muted); background: var(--surface-2); border: 1px solid var(--border-hi); }
+  .copy:hover { color: var(--text); }
+  .source-note { margin-top: 16px; color: var(--muted); font-size: 15px; }
+
+  .faq { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; }
+  .faq div { padding: 22px 24px; border-radius: var(--radius); background: var(--surface); border: 1px solid var(--border); }
+  .faq h3 { font-size: 16.5px; margin-bottom: 8px; }
+  .faq p { color: var(--muted); font-size: 15px; }
+
+  footer { padding: 34px 0 46px; border-top: 1px solid var(--border); color: var(--faint); font-size: 14px; }
+  footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+  footer a { color: var(--muted); }
+  footer .sp { margin-inline-start: auto; }
+
+  @media (max-width: 940px) {
+    .hero { padding-top: 48px; }
+    .hero .wrap { grid-template-columns: 1fr; gap: 44px; }
+    .steps, .grid { grid-template-columns: 1fr 1fr; }
+    .nav nav { display: none; }
+    .gh { margin-inline-start: auto; }
+  }
+  @media (max-width: 640px) {
+    section { padding: 54px 0; }
+    .steps, .grid, .guide, .faq { grid-template-columns: 1fr; }
+    .btn { width: 100%; justify-content: center; }
+    .m-row { grid-template-columns: 1fr auto; } .m-row .track { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .bar b { animation: none; } .btn, .card { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#7A5CFF"/><stop offset=".55" stop-color="#B46BFF"/><stop offset="1" stop-color="#FF6FA3"/></linearGradient>
+    <symbol id="logo" viewBox="0 0 100 100">
+      <rect x="4" y="4" width="92" height="92" rx="23" fill="url(#lg)"/>
+      <rect x="21" y="26" width="58" height="44" rx="9" fill="none" stroke="#fff" stroke-width="5.2"/>
+      <rect x="32" y="47" width="36" height="5.4" rx="2.7" fill="#fff" opacity=".6"/>
+      <rect x="37" y="57" width="26" height="5.4" rx="2.7" fill="#fff"/>
+      <path d="M72 15.5q2 9.5 11.5 11.5-9.5 2-11.5 11.5-2-9.500-11.500-11.500 9.500-2 11.500-11.500z" fill="#FFE9A8" stroke="#B46BFF" stroke-width="2.2"/>
+    </symbol>
+    <symbol id="i-apple" viewBox="0 0 24 24"><path fill="currentColor" d="M16.4 12.6c0-2.300 1.900-3.400 2-3.500-1.100-1.600-2.800-1.800-3.400-1.800-1.400-.100-2.800.900-3.500.900s-1.900-.800-3.100-.800c-1.600 0-3.100.900-3.900 2.400-1.700 2.900-.400 7.200 1.200 9.500.800 1.100 1.700 2.400 3 2.400 1.200 0 1.700-.800 3.100-.800s1.900.800 3.100.800c1.300 0 2.100-1.200 2.900-2.300.900-1.300 1.300-2.600 1.300-2.700-.100 0-2.700-1-2.700-4.100zM14.100 5.700c.700-.800 1.100-1.900 1-3-.900 0-2.100.600-2.800 1.400-.600.700-1.100 1.800-1 2.900 1 .100 2.100-.500 2.800-1.300z"/></symbol>
+    <symbol id="i-win" viewBox="0 0 24 24"><path fill="currentColor" d="M3 5.300l7.400-1v7.200H3zm8.300-1.200L21 2.800v8.700h-9.700zM3 12.400h7.400v7.200L3 18.600zm8.300 0H21v8.800l-9.700-1.400z"/></symbol>
+    <symbol id="i-gh" viewBox="0 0 24 24"><path fill="currentColor" d="M12 2a10 10 0 0 0-3.200 19.500c.5.100.700-.200.700-.500v-1.700c-2.800.600-3.400-1.300-3.400-1.300-.500-1.200-1.100-1.500-1.100-1.500-.900-.600.100-.600.100-.600 1 .100 1.500 1 1.500 1 .900 1.500 2.300 1.100 2.900.800.100-.700.400-1.100.600-1.400-2.200-.300-4.600-1.100-4.600-5 0-1.100.400-2 1-2.700-.100-.300-.400-1.300.100-2.700 0 0 .800-.300 2.700 1a9.300 9.300 0 0 1 5 0c1.900-1.300 2.700-1 2.700-1 .500 1.400.200 2.400.100 2.700.600.700 1 1.600 1 2.700 0 3.900-2.400 4.700-4.600 5 .400.300.700.900.700 1.900V21c0 .300.200.600.700.500A10 10 0 0 0 12 2z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.500-3 7.700-7 9-4-1.300-7-4.500-7-9V6z"/><polyline points="9 12 11.500 14.500 15.500 10"/></symbol>
+  </defs>
+</svg>
+
+<header class="nav">
+  <div class="wrap">
+    <a class="brand" href="#top"><svg aria-hidden="true"><use href="#logo"/></svg>AniSub Studio</a>
+    <nav aria-label="Sections">
+      <a href="#how">How it works</a>
+      <a href="#features">Features</a>
+      <a href="#first-launch">First launch</a>
+      <a href="#source">Run from source</a>
+    </nav>
+    <a class="gh" data-repo-link href="https://github.com/"><svg aria-hidden="true"><use href="#i-gh"/></svg>GitHub</a>
+  </div>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="wrap">
+      <div>
+        <span class="eyebrow"><i></i>Free &amp; open source · macOS and Windows</span>
+        <h1>Anime subtitles, translated the way <span class="grad-text">fans expect</span>.</h1>
+        <p class="lead">Drop a season, pick a language, press one button. AniSub Studio pulls the dialogue track out of your MKV or MP4 files, localizes it with an LLM that keeps <em>-san</em>, <em>Senpai</em> and attack names intact, and embeds the new track back in — without touching a single frame of video or audio.</p>
+
+        <div class="cta" id="cta">
+          <a class="btn primary" id="dl-mac" data-asset="AniSub-Studio-macOS.dmg" href="#first-launch">
+            <svg aria-hidden="true"><use href="#i-apple"/></svg>
+            <span>Download for macOS<small data-sub>Apple Silicon · .dmg</small></span>
+          </a>
+          <a class="btn" id="dl-win" data-asset="AniSub-Studio-Windows.exe" href="#first-launch">
+            <svg aria-hidden="true"><use href="#i-win"/></svg>
+            <span>Download for Windows<small data-sub>Windows 10 / 11 · .exe</small></span>
+          </a>
+        </div>
+        <p class="meta">
+          <span id="version">Latest release</span>
+          <a id="dl-intel" data-asset="AniSub-Studio-macOS-Intel.dmg" href="#first-launch">Intel Mac build</a>
+          <a data-releases href="#source">All releases</a>
+          <a href="#first-launch">First time opening it? Read this</a>
+        </p>
+        <p class="notice" id="notice" hidden></p>
+      </div>
+
+      <div>
+        <div class="mock" aria-hidden="true">
+          <div class="mock-bar">
+            <svg><use href="#logo"/></svg><b>AniSub Studio</b>
+            <div class="seg"><span class="on">EN</span><span>عربي</span></div>
+          </div>
+          <div class="mock-body">
+            <div class="m-card">
+              <div class="m-step"><i>1</i>Drop a folder or episode</div>
+              <div class="m-row"><span class="name">Sora no Tabi - S01E01.mkv</span><span class="track">#2 English · 311 lines · Full</span><span class="st done">Done</span></div>
+              <div class="m-row"><span class="name">Sora no Tabi - S01E02.mkv</span><span class="track">#2 English · 294 lines · Full</span><span class="st run">Translating 45%<div class="bar"><b></b></div></span></div>
+              <div class="m-row"><span class="name">Sora no Tabi - S01E03.mkv</span><span class="track">#2 English · 302 lines · Full</span><span class="st wait">Pending</span></div>
+            </div>
+            <div class="m-card">
+              <div class="m-step"><i>2</i>Pick languages</div>
+              <div class="m-langs"><span class="m-select">Auto-detect</span>→<span class="m-select">Arabic (العربية)</span></div>
+            </div>
+          </div>
+          <div class="m-foot"><i class="m-step" style="margin:0"><i>3</i></i><span class="m-pill">Est. cost: ~$0.04</span><span class="m-btn">Translate &amp; Embed</span></div>
+        </div>
+        <div class="sub-demo" aria-label="Example translation">
+          <span class="sub-line src">“Haruka-chan, wait for me! Sensei is already there.”</span>
+          <span class="sub-line ar" lang="ar" dir="rtl">هاروكا-تشان، انتظريني! سينسي هناك بالفعل.</span>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="how" class="alt">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">How it works</p>
+        <h2>Three steps. Everything else stays out of your way.</h2>
+        <p>The main screen is just the three things you need. API settings, the glossary, the subtitle editor and logs live in drawers you open only when you want them.</p>
+      </div>
+      <div class="steps">
+        <div class="step"><h3>Drop a folder or episode</h3><p>Each file is inspected and the full dialogue track is chosen automatically — “Signs &amp; Songs” tracks are skipped. Override per episode from a dropdown.</p></div>
+        <div class="step"><h3>Pick languages</h3><p>Auto-detect the source, choose the target. Arabic is the default; English, Spanish, French, German, Portuguese, Turkish and Indonesian are built in.</p></div>
+        <div class="step"><h3>Translate &amp; Embed</h3><p>The estimated API cost is shown before you start. The new track is muxed into the MKV with a lossless remux, or saved as a sidecar <code>.ass</code> file.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Why it reads better</p>
+        <h2>Built for anime, not for generic text.</h2>
+      </div>
+      <div class="grid">
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M11 3l1.900 5.100L18 10l-5.100 1.900L11 17l-1.900-5.100L4 10l5.100-1.900z"/><path d="M19 15l.8 2.200L22 18l-2.200.800L19 21l-.8-2.200L16 18l2.200-.800z"/></svg></div>
+          <h3>Localization, not literal translation</h3><p>Honorifics and iconic terms are transliterated, never mangled: <span class="ar" lang="ar">سان، كون، تشان، سينباي، ناكاما</span>. Names and attack names keep their sound, not their dictionary meaning.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="20" y1="6" x2="8" y2="6"/><line x1="20" y1="12" x2="4" y2="12"/><line x1="20" y1="18" x2="11" y2="18"/></svg></div>
+          <h3>Arabic that renders correctly</h3><p>Natural Modern Standard Arabic with proper masculine and feminine agreement. Right-to-left marks keep <code>!</code>, <code>?</code> and <code>...</code> on the correct side in VLC, IINA and mpv.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><polyline points="8 10 5.500 12 8 14"/><polyline points="16 10 18.500 12 16 14"/><line x1="13" y1="9" x2="11" y2="15"/></svg></div>
+          <h3>Typesetting survives</h3><p>ASS tags such as <code>{\pos}</code>, <code>{\i1}</code> and <code>\N</code> are swapped for placeholders before the model sees a line and restored afterwards. Signs and positioning never break; vector drawings are skipped.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.700"/><polyline points="3 4 3 9 8 9"/><polyline points="12 8 12 12 15 14"/></svg></div>
+          <h3>Resumes where it stopped</h3><p>Every finished batch is checkpointed locally. If the Wi-Fi drops or you close the app mid-season, the next run continues from the last batch without paying for it twice.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h11a3 3 0 0 1 3 3v11H7a3 3 0 0 1-3-3z"/><line x1="8" y1="9" x2="14" y2="9"/><line x1="8" y1="13" x2="13" y2="13"/><path d="M18 8h2v13H9v-2"/></svg></div>
+          <h3>One glossary per series</h3><p>Scan episode 1 for recurring names, attacks and ranks, tweak the two-column table, and every episode spells them identically.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 3v6c0 4.500-3 7.700-7 9-4-1.300-7-4.500-7-9V6z"/><polyline points="9 12 11.500 14.500 15.500 10"/></svg></div>
+          <h3>Lossless and reversible</h3><p>Streams are copied, never re-encoded, and the file is swapped in only after it verifies. The track is tagged <code>Arabic [AniSub AI]</code> and one click removes it again.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="6" cy="6" r="2.500"/><circle cx="18" cy="6" r="2.500"/><circle cx="12" cy="18" r="2.500"/><path d="M6 8.500v2a3 3 0 0 0 3 3h6a3 3 0 0 0 3-3v-2"/><line x1="12" y1="13.500" x2="12" y2="15.500"/></svg></div>
+          <h3>Your model, your key</h3><p>One OpenRouter key reaches every model, or use your own OpenAI, Anthropic or Google Gemini key — each model picks its company's key and falls back to OpenRouter. A local Ollama works too, fully offline. Keys stay in your system keychain.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><line x1="12" y1="4" x2="12" y2="20"/><line x1="6" y1="9" x2="9" y2="9"/><line x1="6" y1="13" x2="9" y2="13"/><line x1="15" y1="9" x2="18" y2="9"/><line x1="15" y1="13" x2="18" y2="13"/></svg></div>
+          <h3>Side-by-side editor</h3><p>Open any episode to compare original and translated lines by timestamp, fix a line by hand, and re-embed in seconds with no extra API calls.</p></div>
+        <div class="card"><div class="ico"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/></svg></div>
+          <h3>Blu-ray and DVD rips too</h3><p>Image-based subtitles (PGS, VobSub) are detected and read on your own computer with built-in OCR, then translated like any other track. No terminal, no manual installs: even FFmpeg is one click.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="first-launch" class="alt">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">First-time launch guide</p>
+        <h2>Your computer will ask before opening it. Here is what to click.</h2>
+        <p>AniSub Studio is a free community project, so it is not signed with a paid Apple or Microsoft certificate. The first launch shows a warning; after that it opens normally.</p>
+      </div>
+      <div class="guide">
+        <div class="guide-box" data-os="mac">
+          <h3><svg aria-hidden="true"><use href="#i-apple"/></svg>macOS<span class="badge" hidden>Your system</span></h3>
+          <ol>
+            <li><span>Open the downloaded <b>.dmg</b> and drag <b>AniSub Studio</b> into <b>Applications</b>.</span></li>
+            <li><span>In Applications, <b>right-click</b> (or Control-click) the app and choose <b>Open</b>, then <b>Open</b> again in the dialog.</span></li>
+            <li><span>On <b>macOS 15 Sequoia or newer</b> there is no Open button in that dialog: go to <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b> next to AniSub Studio.</span></li>
+          </ol>
+          <details><summary>Prefer the Terminal?</summary><p style="margin-top:8px">Run <code>xattr -dr com.apple.quarantine "/Applications/AniSub Studio.app"</code> once, then open the app as usual.</p></details>
+        </div>
+        <div class="guide-box" data-os="win">
+          <h3><svg aria-hidden="true"><use href="#i-win"/></svg>Windows 10 / 11<span class="badge" hidden>Your system</span></h3>
+          <ol>
+            <li><span>Double-click <b>AniSub-Studio-Windows.exe</b>. Nothing is installed: it is a single portable program.</span></li>
+            <li><span>On the blue <b>“Windows protected your PC”</b> screen, click <b>More info</b>.</span></li>
+            <li><span>Click <b>Run anyway</b>. The first start takes a few seconds while the app unpacks itself.</span></li>
+          </ol>
+          <details><summary>Your browser blocked the download?</summary><p style="margin-top:8px">Open the browser's downloads list, choose <b>Keep</b> (Edge: <b>… → Keep → Keep anyway</b>).</p></details>
+        </div>
+      </div>
+      <div class="why">
+        <svg aria-hidden="true"><use href="#i-check"/></svg>
+        <p><b>Why this is safe to do here.</b> The complete source code is public, and the installers on this page are built from it automatically by GitHub Actions on every release tag — nobody uploads them by hand. Only bypass these warnings for software you got from its official page, like this one.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="source">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Run from source</p>
+        <h2>Prefer to read the code first? Run it yourself.</h2>
+        <p>You need Python 3.11 or newer and Git. FFmpeg is found on your PATH, or the app offers to download it on first launch.</p>
+      </div>
+      <div class="tabs" role="tablist" aria-label="Operating system">
+        <button role="tab" id="tab-unix" aria-controls="panel-unix" aria-selected="true">macOS / Linux</button>
+        <button role="tab" id="tab-win" aria-controls="panel-win" aria-selected="false">Windows</button>
+      </div>
+      <div class="code" id="panel-unix" role="tabpanel" aria-labelledby="tab-unix">
+        <button class="copy" type="button">Copy</button>
+<pre><code>git clone <span data-clone>https://github.com/Mohammed-Balkhair-hub/anisub-studio.git</span>
+cd <span data-dir>anisub-studio</span>
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -e .
+python -m anisub</code></pre>
+      </div>
+      <div class="code" id="panel-win" role="tabpanel" aria-labelledby="tab-win" hidden>
+        <button class="copy" type="button">Copy</button>
+<pre><code>git clone <span data-clone>https://github.com/Mohammed-Balkhair-hub/anisub-studio.git</span>
+cd <span data-dir>anisub-studio</span>
+py -3 -m venv .venv
+.venv\Scripts\activate
+pip install -e .
+python -m anisub</code></pre>
+      </div>
+      <p class="source-note">Want to build the installers yourself? <code style="font-family:var(--mono)">scripts/build_mac.sh</code> and <code style="font-family:var(--mono)">scripts/build_windows.ps1</code> produce the same files as the release workflow.</p>
+    </div>
+  </section>
+
+  <section class="alt">
+    <div class="wrap">
+      <div class="section-head">
+        <p class="kicker">Good to know</p>
+        <h2>Questions people ask first.</h2>
+      </div>
+      <div class="faq">
+        <div><h3>What does it cost?</h3><p>The app is free. You pay your AI provider directly for the tokens you use — typically a few cents per episode with a small model, and nothing at all with a local model through Ollama. The estimate is shown before every run.</p></div>
+        <div><h3>Where do my files and keys go?</h3><p>Videos never leave your computer. Only subtitle text is sent to the provider you chose. API keys are stored in the macOS Keychain or Windows Credential Manager.</p></div>
+        <div><h3>Can it damage my videos?</h3><p>The original streams are copied bit-for-bit into a temporary file that replaces the original only after it has been verified. “Remove AI Track” undoes the change. For extra safety choose the sidecar mode, which never touches the video.</p></div>
+        <div><h3>Which subtitles work?</h3><p>Text tracks (ASS/SSA, SRT, WebVTT, MP4 timed text) and image-based disc subtitles (Blu-ray PGS, DVD VobSub). Image tracks are read with on-device OCR first — Apple Vision on macOS, RapidOCR on Windows — so nothing is uploaded for that step.</p></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>AniSub Studio · MIT License</span>
+    <a data-repo-link href="https://github.com/">Source code</a>
+    <a data-issues href="https://github.com/">Report a problem</a>
+    <span class="sp">Bring your own subtitles and API key. Not affiliated with any studio or streaming service.</span>
+  </div>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+  var $ = function (sel, root) { return (root || document).querySelector(sel); };
+  var $$ = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
+
+  /* ---- which repository are we serving? ---- */
+  function detectRepo() {
+    var meta = ($('meta[name="anisub-repo"]').getAttribute("content") || "").trim();
+    if (/^[\w.-]+\/[\w.-]+$/.test(meta)) return meta;
+    var host = location.hostname;
+    if (/\.github\.io$/i.test(host)) {
+      var owner = host.split(".")[0];
+      var first = location.pathname.split("/").filter(Boolean)[0];
+      return owner + "/" + (first && !/\.html?$/i.test(first) ? first : owner + ".github.io");
+    }
+    return null;
+  }
+
+  /* ---- which system is the visitor on? ---- */
+  function detectOS() {
+    var uaData = navigator.userAgentData;
+    var platform = ((uaData && uaData.platform) || navigator.platform || "").toLowerCase();
+    var ua = navigator.userAgent.toLowerCase();
+    if (/android|iphone|ipod/.test(ua)) return "mobile";
+    if (platform.indexOf("mac") === 0 || /mac os x/.test(ua)) {
+      return navigator.maxTouchPoints > 1 ? "mobile" : "mac";   // iPadOS reports itself as a Mac
+    }
+    if (platform.indexOf("win") === 0 || /windows/.test(ua)) return "win";
+    return "other";
+  }
+
+  var repo = detectRepo();
+  var os = detectOS();
+  var macBtn = $("#dl-mac"), winBtn = $("#dl-win"), intelLink = $("#dl-intel");
+  var notice = $("#notice");
+
+  function showNotice(html) { notice.innerHTML = html; notice.hidden = false; }
+  function megabytes(bytes) { return bytes ? (bytes / 1048576).toFixed(0) + " MB" : ""; }
+
+  /* ---- highlight the right download ---- */
+  if (os === "win") {
+    winBtn.classList.add("primary"); macBtn.classList.remove("primary");
+    $("#cta").insertBefore(winBtn, macBtn);
+  } else if (os === "other" || os === "mobile") {
+    macBtn.classList.remove("primary");
+    if (os === "mobile") showNotice("AniSub Studio is a desktop app. Open this page on your Mac or Windows PC to download it.");
+  }
+  $$(".guide-box").forEach(function (box) {
+    if (box.getAttribute("data-os") === os) {
+      box.classList.add("current");
+      $(".badge", box).hidden = false;
+      if (os === "win") box.parentNode.insertBefore(box, box.parentNode.firstChild);
+    }
+  });
+  if (os === "win") selectTab("win");
+
+  /* Chromium can tell an Intel Mac from Apple Silicon; make the Intel build primary there. */
+  if (os === "mac" && navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+    navigator.userAgentData.getHighEntropyValues(["architecture"]).then(function (v) {
+      if (v.architecture === "x86") {
+        var arm = macBtn.getAttribute("data-asset"), armHref = macBtn.href;
+        macBtn.setAttribute("data-asset", intelLink.getAttribute("data-asset"));
+        macBtn.href = intelLink.href;
+        $("[data-sub]", macBtn).textContent = "Intel · .dmg";
+        intelLink.setAttribute("data-asset", arm);
+        intelLink.href = armHref;
+        intelLink.textContent = "Apple Silicon build";
+        if (latest) applyRelease(latest);
+      }
+    }).catch(function () {});
+  }
+
+  /* ---- wire links to the repository ---- */
+  var latest = null;
+  var links = [macBtn, winBtn, intelLink];
+
+  function applyRelease(release) {
+    var byName = {};
+    (release.assets || []).forEach(function (a) { byName[a.name] = a; });
+    links.forEach(function (link) {
+      var asset = byName[link.getAttribute("data-asset")];
+      var sub = $("[data-sub]", link);
+      if (asset) {
+        link.href = asset.browser_download_url;
+        link.hidden = false;
+        link.removeAttribute("aria-disabled");
+        if (sub && megabytes(asset.size)) sub.textContent = sub.textContent.split(" · ").slice(0, 2).join(" · ") + " · " + megabytes(asset.size);
+      } else if (link === intelLink) {
+        link.hidden = true;                       // the Intel build is optional
+      } else {
+        link.href = release.html_url;             // not in this release: send people to the list
+      }
+    });
+    var tag = (release.tag_name || "").replace(/^v/i, "");
+    var date = release.published_at ? new Date(release.published_at).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" }) : "";
+    $("#version").textContent = "Version " + tag + (date ? " · " + date : "");
+  }
+
+  if (!repo) {
+    links.forEach(function (link) { link.href = "#source"; });
+    $$("[data-releases]").forEach(function (a) { a.hidden = true; });
+    $("#version").textContent = "Preview of the download page";
+    showNotice("Downloads appear here once this page is served from GitHub Pages (<code>owner.github.io/anisub-studio</code>) or the <code>anisub-repo</code> meta tag is set.");
+  } else {
+    var base = "https://github.com/" + repo;
+    var name = repo.split("/")[1];
+    // Stable "latest" URLs work even if the API call below is blocked or rate-limited.
+    links.forEach(function (link) { link.href = base + "/releases/latest/download/" + link.getAttribute("data-asset"); });
+    $$("[data-repo-link]").forEach(function (a) { a.href = base; });
+    $$("[data-issues]").forEach(function (a) { a.href = base + "/issues"; });
+    $$("[data-releases]").forEach(function (a) { a.href = base + "/releases"; });
+    $$("[data-clone]").forEach(function (el) { el.textContent = base + ".git"; });
+    $$("[data-dir]").forEach(function (el) { el.textContent = name; });
+
+    fetch("https://api.github.com/repos/" + repo + "/releases/latest", { headers: { Accept: "application/vnd.github+json" } })
+      .then(function (res) {
+        if (res.status === 404) return null;
+        if (!res.ok) throw new Error("GitHub API " + res.status);
+        return res.json();
+      })
+      .then(function (release) {
+        if (release) { latest = release; applyRelease(release); return; }
+        links.forEach(function (link) { link.href = "#source"; link.setAttribute("aria-disabled", "true"); });
+        intelLink.hidden = true;
+        $("#version").textContent = "No release published yet";
+        showNotice('The first installers are on their way. Until then you can <a href="#source">run AniSub Studio from source</a>.');
+      })
+      .catch(function () { /* keep the stable fallback links */ });
+  }
+
+  /* ---- run-from-source tabs and copy buttons ---- */
+  function selectTab(which) {
+    [["unix", $("#tab-unix"), $("#panel-unix")], ["win", $("#tab-win"), $("#panel-win")]].forEach(function (t) {
+      var on = t[0] === which;
+      t[1].setAttribute("aria-selected", on ? "true" : "false");
+      t[1].tabIndex = on ? 0 : -1;
+      t[2].hidden = !on;
+    });
+  }
+  $("#tab-unix").addEventListener("click", function () { selectTab("unix"); });
+  $("#tab-win").addEventListener("click", function () { selectTab("win"); });
+  $(".tabs").addEventListener("keydown", function (e) {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    var next = $("#tab-unix").getAttribute("aria-selected") === "true" ? "win" : "unix";
+    selectTab(next); $("#tab-" + next).focus();
+  });
+  $$(".copy").forEach(function (button) {
+    button.addEventListener("click", function () {
+      var text = $("pre", button.parentNode).innerText.trim();
+      var done = function () { button.textContent = "Copied"; setTimeout(function () { button.textContent = "Copy"; }, 1600); };
+      if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, function () {});
+    });
+  });
+})();
+</script>
+</body>
+</html>
