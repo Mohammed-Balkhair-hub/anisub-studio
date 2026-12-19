@@ -109,11 +109,7 @@ def self_test() -> int:
 
 def _self_test_ocr() -> str:
     """Draw a line of text and read it back with the local OCR engine."""
-    import io
-
-    from PIL import Image
-    from PySide6.QtCore import QBuffer, QIODevice, Qt
-    from PySide6.QtGui import QColor, QFont, QImage, QPainter
+    from PIL import Image, ImageDraw, ImageFont
 
     from anisub.core import ocr
 
@@ -124,24 +120,30 @@ def _self_test_ocr() -> str:
             raise SystemExit(f"self-test FAILED: no OCR engine in the packaged app ({exc})")
         return "not available"
 
-    canvas = QImage(900, 150, QImage.Format_ARGB32)
-    canvas.fill(Qt.transparent)
-    painter = QPainter(canvas)
-    font = QFont()
-    font.setPixelSize(64)
-    painter.setFont(font)
-    painter.setPen(QColor("white"))
-    painter.drawText(canvas.rect(), Qt.AlignCenter, "Subtitle test 123")
-    painter.end()
-    buffer = QBuffer()
-    buffer.open(QIODevice.WriteOnly)
-    canvas.save(buffer, "PNG")
-    picture = Image.open(io.BytesIO(bytes(buffer.data())))
+    # Drawn with Pillow and a real font file: Qt's headless mode has no fonts on Windows and
+    # would hand the recogniser an empty picture.
+    font = None
+    for path in (r"C:\Windows\Fonts\arial.ttf", r"C:\Windows\Fonts\segoeui.ttf",
+                 "/System/Library/Fonts/Supplemental/Arial.ttf", "/Library/Fonts/Arial.ttf",
+                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"):
+        try:
+            font = ImageFont.truetype(path, 64)
+            break
+        except OSError:
+            continue
+    if font is None:
+        font = ImageFont.load_default(64)          # the scalable font shipped inside Pillow
+    picture = Image.new("RGBA", (900, 150), (0, 0, 0, 0))
+    ImageDraw.Draw(picture).text((60, 32), "Subtitle test 123", font=font, fill=(255, 255, 255, 255),
+                                 stroke_width=4, stroke_fill=(0, 0, 0, 255))
+    ink = sum(picture.getchannel("A").histogram()[128:])
+    if ink < 2000:
+        raise SystemExit(f"self-test FAILED: the test picture is blank ({ink} px of text)")
 
     try:
         lines = engine.recognize(ocr.reading_image(picture, 1080, engine.target_height), "en")
         text = " ".join(line.text for line in lines)
-        problem = "" if "test" in text.lower() else f"read {text!r}"
+        problem = "" if "test" in text.lower() else f"read {text!r} from {len(lines)} text boxes"
     except Exception as exc:   # noqa: BLE001 - reported below
         problem = f"raised {exc!r}"
     if problem:

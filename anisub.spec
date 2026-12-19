@@ -55,6 +55,7 @@ else:
     excludes += ["rapidocr", "onnxruntime", "cv2", "numpy"]
 if sys.platform == "darwin":
     hidden += ["Vision", "Quartz", "Foundation"]
+hidden += ["PIL._imagingft"]      # FreeType support for the self-test's rendered sample
 
 a = Analysis(
     [str(ROOT / "src" / "anisub" / "__main__.py")],
