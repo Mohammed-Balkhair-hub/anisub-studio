@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "Extract, translate and re-embed anime subtitles with LLM-powered localization."
 readme = "README.md"
 license = { text = "MIT" }
+authors = [{ name = "Mohammed Balkhair" }]
 requires-python = ">=3.11"
 keywords = ["anime", "subtitles", "translation", "mkv", "arabic", "ass"]
 classifiers = [

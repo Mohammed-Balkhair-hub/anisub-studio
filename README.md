@@ -253,6 +253,10 @@ system cache folder.
   models bill extra "thinking" tokens.
 - Machine translation still benefits from a human pass — that is what the editor is for.
 
+## Credits
+
+Developed by **Mohammed Balkhair**.
+
 ## License
 
 [MIT](LICENSE). FFmpeg is a separate program under its own license (LGPL/GPL); AniSub Studio

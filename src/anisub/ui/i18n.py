@@ -171,7 +171,7 @@ _EN: dict[str, str] = {
     "settings.ocr_none": "No OCR engine available on this computer",
     "settings.ffmpeg_download": "Download",
     "settings.ffmpeg_redownload": "Re-download",
-    "settings.version": "AniSub Studio {version}",
+    "settings.version": "AniSub Studio {version} · by Mohammed Balkhair",
     "settings.close": "Done",
     "settings.open_data": "Open data folder",
 
@@ -379,7 +379,7 @@ _AR: dict[str, str] = {
     "settings.ocr_none": "لا يتوفر محرّك OCR على هذا الحاسوب",
     "settings.ffmpeg_download": "تنزيل",
     "settings.ffmpeg_redownload": "إعادة التنزيل",
-    "settings.version": "AniSub Studio {version}",
+    "settings.version": "AniSub Studio {version} · تطوير محمد بلخير",
     "settings.close": "تم",
     "settings.open_data": "فتح مجلد البيانات",
 
