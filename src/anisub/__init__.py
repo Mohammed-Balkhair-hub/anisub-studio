@@ -3,7 +3,7 @@
 APP_NAME = "AniSub Studio"
 APP_ID = "anisub-studio"
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 # "owner/repo" on GitHub. Used for the in-app update check and "Download" links.
 # Release builds overwrite this (and the version) through _build_info.py, which the

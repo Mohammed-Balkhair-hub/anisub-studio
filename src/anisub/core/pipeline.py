@@ -68,6 +68,7 @@ class Existing:
     when: str = ""                # ISO date-time of the translation ("" for older files)
     model: str = ""
     where: str = "embedded"       # "embedded" | "sidecar" | "copy" (the .mkv next to an .mp4)
+    misplaced: bool = False       # stored where players never reach it (see muxer); needs a repair
 
     @property
     def date(self) -> str:
@@ -120,22 +121,30 @@ StageFn = Callable[[str, float], None]
 # ------------------------------------------------------------------------------- analysis
 
 
-def _existing_in_tracks(tracks: list[SubTrack], target_lang: str, where: str) -> Existing | None:
+def _existing_in_tracks(info: MediaInfo, video: Path, target_lang: str, where: str) -> Existing | None:
     title = muxer.ai_title(target_lang).lower()
-    for track in tracks:
+    for track in info.tracks:
         if not track.is_ai:
             continue
         if track.tags.get(muxer.TAG_TARGET.lower()) == target_lang or track.title.strip().lower() == title:
+            if track.misplaced is None and track.ready:   # checked once per track: it reads the file
+                track.misplaced = muxer.track_is_misplaced(
+                    video, track.index, muxer.event_times(track.path), info.duration)
             return Existing(target_lang, track.tags.get(muxer.TAG_WHEN.lower(), ""),
-                            track.tags.get(muxer.TAG_MODEL.lower(), ""), where)
+                            track.tags.get(muxer.TAG_MODEL.lower(), ""), where, bool(track.misplaced))
     return None
+
+
+def _settled(ep: Episode) -> bool:
+    """Already translated, in good shape, and not asked for again: nothing left to do."""
+    return bool(ep.existing and not ep.existing.misplaced and not ep.force)
 
 
 def find_existing(ep: Episode, target_lang: str) -> Existing | None:
     """Look for an AniSub translation into ``target_lang`` that this episode already has:
     an embedded track, a sidecar file, or (for an MP4) the ``.mkv`` copy written next to it."""
     if ep.info is not None:
-        found = _existing_in_tracks(ep.info.tracks, target_lang, "embedded")
+        found = _existing_in_tracks(ep.info, ep.path, target_lang, "embedded")
         if found:
             return found
     sidecar = muxer.sidecar_path(ep.path, target_lang)
@@ -152,7 +161,7 @@ def find_existing(ep: Episode, target_lang: str) -> Existing | None:
     sibling = muxer.output_path(ep.path)
     if sibling != ep.path and sibling.exists():
         try:
-            return _existing_in_tracks(extractor.probe(sibling).tracks, target_lang, "copy")
+            return _existing_in_tracks(extractor.probe(sibling), sibling, target_lang, "copy")
         except Exception:
             return None
     return None
@@ -173,7 +182,7 @@ def refresh_existing(ep: Episode, target_lang: str) -> None:
     ep.existing = find_existing(ep, target_lang)
     ep.has_ai = detect_ai_output(ep, target_lang)
     if ep.stage in (Stage.PENDING, Stage.TRANSLATED):
-        ep.stage = Stage.TRANSLATED if ep.existing and not ep.force else Stage.PENDING
+        ep.stage = Stage.TRANSLATED if _settled(ep) else Stage.PENDING
 
 
 def analyze_episode(
@@ -200,7 +209,7 @@ def analyze_episode(
         ep.stage = Stage.NO_SUBS
     else:
         # Already translated into this language: show it instead of queueing it again.
-        ep.stage = Stage.TRANSLATED if ep.existing and not ep.force else Stage.PENDING
+        ep.stage = Stage.TRANSLATED if _settled(ep) else Stage.PENDING
     # Left with nothing: either there are no subtitles at all, or only image-based ones that
     # could not be read (no OCR engine here, an exotic format, or pictures without text).
     ep.no_subs_reason = "" if ep.track_index is not None else (
@@ -290,9 +299,15 @@ def save_edits(ep: Episode, settings: JobSettings, cache: TranslationCache,
     cache.set_edits(cache_key(ep, settings), edits)
 
 
+def needs_repair(ep: Episode, settings: JobSettings | None = None) -> bool:
+    """The embedded translation is intact but stored out of place: it is put back, not redone."""
+    return bool(ep.existing and ep.existing.misplaced and ep.existing.where != "sidecar"
+                and not ep.force and (settings is None or settings.output_mode != SIDECAR))
+
+
 def estimate(ep: Episode, settings: JobSettings, system_tokens: int) -> cost.Estimate:
     track = ep.track
-    if track is None or track.stats is None:
+    if track is None or track.stats is None or needs_repair(ep, settings):
         return cost.Estimate()
     return cost.estimate_episode(
         track.stats, system_tokens=system_tokens, target_lang=settings.target_lang,
@@ -364,6 +379,20 @@ def run_episode(
     on_stage = on_stage or (lambda stage, progress: None)
     log = log or (lambda msg: None)
     prefix = f"[{ep.name}] "
+
+    if needs_repair(ep, settings):
+        on_stage(Stage.MUXING, 0.0)
+        final = muxer.output_path(ep.path)
+        muxer.repair_misplaced(final, settings.target_lang)
+        if final == ep.path and ep.info is not None:
+            new_info = extractor.probe(final)
+            _carry_over(ep.info, new_info)
+            ep.info = new_info
+        ep.output, ep.has_ai = final, True
+        ep.existing = find_existing(ep, settings.target_lang)
+        log(f"{prefix}Repaired the existing translation (nothing was translated again) → {final}")
+        on_stage(Stage.DONE, 1.0)
+        return final
 
     on_stage(Stage.EXTRACTING, 0.0)
     subs, units = load_units(ep)

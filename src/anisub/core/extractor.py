@@ -50,6 +50,7 @@ class SubTrack:
     forced: bool = False
     dispositions: dict[str, int] = field(default_factory=dict)
     tags: dict[str, str] = field(default_factory=dict)   # track tags, lower-cased keys
+    misplaced: bool | None = None  # AniSub tracks: stored out of place? (None = not checked yet)
     path: Path | None = None      # text of the track (extracted, or produced by OCR)
     raw_path: Path | None = None  # image tracks: the untouched stream copied out of the video
     image_count: int = 0          # image tracks: number of subtitle pictures

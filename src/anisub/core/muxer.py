@@ -8,7 +8,10 @@ crash or a full disk can never leave a damaged video behind.
 from __future__ import annotations
 
 import os
+import re
 import shutil
+import subprocess
+import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -19,6 +22,13 @@ PREV_DEFAULT_TAG = "ANISUB_PREV_DEFAULT"   # remembers which tracks were "defaul
 _MKV_SUFFIXES = (".mkv", ".mka", ".mks")
 # Subtitle codecs that cannot be stream-copied from MP4 into Matroska.
 _NEEDS_CONVERSION = {"mov_text": "srt"}
+# ffmpeg 7 and later hold a second input back while the first one still has a stream without
+# timestamps, and the fonts attached to most anime releases never get one. The new subtitle
+# lines were then all written in one lump at the very end of the file, where a player only
+# reaches them once the episode is over: the track is listed but nothing is ever shown.
+# Hiding the subtitle input's dts from that scheduler lets all of its lines through at once
+# (they are tiny); the muxer then stores each one beside the video it belongs to.
+_SUBTITLES_FIRST = ["-bsf:s", "setts=dts=NOPTS"]
 
 
 class MuxError(RuntimeError):
@@ -63,7 +73,54 @@ def _disposition_value(track: SubTrack, *, default: bool) -> str:
     return "+".join(flags) if flags else "0"
 
 
-def _verify(tmp: Path, source: MediaInfo, expected_subs: int) -> None:
+_EVENT_START = re.compile(r"^Dialogue:[^,]*,(\d+):(\d\d):(\d\d)[.:](\d\d)", re.M)
+
+
+def event_times(ass_file: Path) -> list[float]:
+    """Start time, in seconds, of every line in an .ass file."""
+    try:
+        text = Path(ass_file).read_text(encoding="utf-8-sig", errors="replace")
+    except OSError:
+        return []
+    return sorted(int(h) * 3600 + int(m) * 60 + int(sec) + int(cs) / 100
+                  for h, m, sec, cs in _EVENT_START.findall(text))
+
+
+def track_is_misplaced(video: Path, stream_index: int, times: list[float], duration: float) -> bool:
+    """Is this track stored away from the video it belongs to (see _SUBTITLES_FIRST)?
+
+    ``times`` are the start times of its lines. A player's-eye check on one or two lines
+    from the middle: read the minute of the file around that moment and see whether the line
+    is there. Only a clear "no" counts; anything that cannot be checked is taken as fine.
+    """
+    eligible = [t for t in times if 20 <= t <= duration - 90]
+    if not eligible:
+        return False
+    samples = {eligible[len(eligible) * 2 // 5], eligible[len(eligible) * 3 // 5]}
+    checked = 0
+    for moment in sorted(samples):
+        try:
+            proc = binaries.run(
+                [binaries.tool_path("ffprobe"), "-v", "error",
+                 "-read_intervals", f"{moment - 15:.3f}%{moment + 45:.3f}",
+                 "-show_entries", "packet=stream_index,pts_time", "-of", "csv=p=0", str(video)],
+                timeout=300)
+        except (OSError, subprocess.SubprocessError, binaries.BinaryError):
+            continue
+        rows = [line.split(",") for line in proc.stdout.splitlines()]
+        if proc.returncode != 0 or len(rows) < 10:
+            continue                                   # nothing readable there: no verdict
+        checked += 1
+        for row in rows:
+            try:
+                if int(row[0]) == stream_index and abs(float(row[1]) - moment) < 0.06:
+                    return False                       # the line is where a player finds it
+            except (ValueError, IndexError):
+                continue
+    return checked > 0
+
+
+def _verify(tmp: Path, source: MediaInfo, expected_subs: int) -> MediaInfo:
     try:
         out = probe(tmp)
     except Exception as exc:
@@ -74,13 +131,34 @@ def _verify(tmp: Path, source: MediaInfo, expected_subs: int) -> None:
         raise MuxError("The remuxed file has an unexpected number of subtitle tracks; original kept.")
     if source.duration and out.duration and abs(out.duration - source.duration) > 2.0:
         raise MuxError("The remuxed file has a different duration; original kept.")
+    return out
 
 
-def _finish(cmd: list[str], tmp: Path, final: Path, source: MediaInfo, expected_subs: int) -> None:
+def _finish(attempts: list[list[str]], tmp: Path, final: Path, source: MediaInfo,
+            expected_subs: int, *, new_track: list[float] | None = None) -> None:
+    """Run the first command that works, check its result, then swap it in.
+
+    ``new_track`` holds the line times of the subtitle track just added (the last one): a
+    result that stored it out of place is thrown away and the next command is tried.
+    """
     try:
-        binaries.check(cmd, timeout=6 * 3600)
-        _verify(tmp, source, expected_subs)
-        os.replace(tmp, final)   # atomic on the same volume
+        problem: Exception | None = None
+        for cmd in attempts:
+            try:
+                binaries.check(cmd, timeout=6 * 3600)
+            except binaries.BinaryError as exc:    # e.g. an old ffmpeg without input filters
+                problem = exc
+                continue
+            out = _verify(tmp, source, expected_subs)
+            if new_track and out.tracks and track_is_misplaced(
+                    tmp, out.tracks[-1].index, new_track, out.duration):
+                problem = MuxError("ffmpeg stored the new subtitle track out of place, so players "
+                                   "would not show it; original kept. Try a newer ffmpeg, or save "
+                                   "the translation as a separate file instead.")
+                continue
+            os.replace(tmp, final)   # atomic on the same volume
+            return
+        raise problem or MuxError("Nothing to do.")
     except PermissionError as exc:
         raise MuxError(
             f"{final.name} is open in another program. Close the player and try again."
@@ -133,9 +211,7 @@ def embed_subtitle(video: Path, ass_file: Path, target_lang: str, *,
     kept = [t for t in info.tracks if t not in replaced]
     new_index = len(kept)
 
-    cmd = [binaries.tool_path("ffmpeg"), "-y", "-v", "error", "-nostdin",
-           "-i", str(video), "-i", str(ass_file)]
-    cmd += _base_maps(info, is_mkv, replaced)
+    cmd = _base_maps(info, is_mkv, replaced)
     cmd += ["-map", "1:0", "-c", "copy"]
     for position, track in enumerate(kept):
         if track.codec in _NEEDS_CONVERSION:
@@ -162,8 +238,40 @@ def embed_subtitle(video: Path, ass_file: Path, target_lang: str, *,
         cmd += [f"-disposition:s:{new_index}", "0"]
     cmd += ["-f", "matroska", str(tmp)]
 
-    _finish(cmd, tmp, final, info, expected_subs=len(kept) + 1)
+    head = [binaries.tool_path("ffmpeg"), "-y", "-v", "error", "-nostdin", "-i", str(video)]
+    subtitles = ["-i", str(ass_file)]
+    attempts = [head + _SUBTITLES_FIRST + subtitles + cmd, head + subtitles + cmd]
+    _finish(attempts, tmp, final, info, expected_subs=len(kept) + 1, new_track=event_times(ass_file))
     return final
+
+
+def repair_misplaced(video: Path, target_lang: str) -> bool:
+    """Store an AniSub track again whose lines ended up at the end of the file.
+
+    Version 0.1.0 wrote such files with ffmpeg 7 or later. Nothing is translated again: the
+    track is copied out and put back in the right place with the same stamps. Returns
+    whether there was such a track.
+    """
+    video = Path(video)
+    info = probe(video)
+    title = ai_title(target_lang).lower()
+    track = next((t for t in info.ai_tracks if t.title.strip().lower() == title), None)
+    if track is None:
+        return False
+    with tempfile.TemporaryDirectory(prefix="anisub-repair-") as folder:
+        work = Path(folder) / "track.ass"
+        try:
+            binaries.check([binaries.tool_path("ffmpeg"), "-y", "-v", "error", "-nostdin",
+                            "-i", str(video), "-map", f"0:{track.index}", "-c", "copy",
+                            "-f", "ass", str(work)], timeout=6 * 3600)
+        except binaries.BinaryError as exc:
+            raise MuxError(str(exc)) from exc
+        if not track_is_misplaced(video, track.index, event_times(work), info.duration):
+            return False
+        embed_subtitle(video, work, target_lang, make_default=track.default,
+                       model=track.tags.get(TAG_MODEL.lower(), ""),
+                       when=track.tags.get(TAG_WHEN.lower(), ""))
+    return True
 
 
 def has_ai_track(video: Path) -> bool:
@@ -199,7 +307,7 @@ def remove_ai_tracks(video: Path) -> int:
         cmd += ["-metadata", f"{PREV_DEFAULT_TAG}="]   # an empty value deletes the tag
     cmd += ["-f", "matroska", str(tmp)]
 
-    _finish(cmd, tmp, video, info, expected_subs=len(kept))
+    _finish([cmd], tmp, video, info, expected_subs=len(kept))
     return len(removed)
 
 

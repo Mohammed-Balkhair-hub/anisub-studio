@@ -727,7 +727,9 @@ class MainWindow(QMainWindow):
             self.notify(tr("run.nothing"), "warn")
             return
         settings = self.job_settings(with_key=True)
-        needs_key = settings.llm.provider in (llm.OPENAI, llm.GEMINI, llm.OPENROUTER)
+        # Episodes that only need their existing translation put back in place use no AI.
+        needs_key = (settings.llm.provider in (llm.OPENAI, llm.GEMINI, llm.OPENROUTER)
+                     and not all(pipeline.needs_repair(ep, settings) for ep in batch))
         if needs_key and not settings.llm.api_key:
             self.ai_drawer.set_expanded(True)
             self.notify(tr("run.need_key", provider=llm.PROVIDER_LABELS[settings.llm.provider]), "warn")

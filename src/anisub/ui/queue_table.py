@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QStyleOptionComboBox, QStylePainter, QTableWidget, QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
-from anisub.core import languages
+from anisub.core import languages, pipeline
 from anisub.core.pipeline import Episode, Stage
 
 from . import theme
@@ -43,6 +43,8 @@ def status_text(ep: Episode, sidecar: bool = False) -> str:
         return tr("status.image_subs")
     if ep.stage == Stage.TRANSLATED and ep.existing and ep.existing.date:
         return tr("status.translated_on", date=ep.existing.date)
+    if ep.stage == Stage.PENDING and pipeline.needs_repair(ep):
+        return tr("status.needs_repair")
     return tr(f"status.{ep.stage}")
 
 
@@ -50,6 +52,8 @@ def status_tooltip(ep: Episode) -> str:
     """Explains a status that stops an episode from being translated."""
     if ep.stage == Stage.NO_SUBS:
         return tr("tip.image_subs") if ep.no_subs_reason == "image" else tr("tip.no_subs")
+    if ep.stage == Stage.PENDING and pipeline.needs_repair(ep):
+        return tr("tip.needs_repair")
     if ep.stage == Stage.TRANSLATED and ep.existing:
         found = ep.existing
         language = languages.get(found.target_lang).label
